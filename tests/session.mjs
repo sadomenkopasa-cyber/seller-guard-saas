@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict'
+const store = new Map()
+const localStorage = {getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}
+globalThis.window={self:{},top:{},localStorage}
+globalThis.location=new URL('https://demo.streamlit.app/seller/#products')
+globalThis.fetch=(url,options)=>({url,headers:options.headers})
+const {remember,sessionFetch}=await import('../frontend/static/session.js')
+assert.equal(sessionFetch('./api/auth/login').headers.get('X-SellerGuard-Auth'),'bearer')
+remember('test')
+assert.equal(sessionFetch('./api/desk').url.pathname,'/seller/api/desk')
+assert.equal(sessionFetch('./api/desk/export.xlsx').headers.get('Authorization'),'Bearer test')
+assert.equal(sessionFetch('./api/auth/login').headers.get('Authorization'),null)
+assert.throws(()=>sessionFetch('https://elsewhere.invalid/api/desk'))
+remember(null)
+assert.equal(store.size,0)
+Object.defineProperty(window,'localStorage',{get(){throw Error('disabled')}})
+remember('temporary')
+assert.equal(sessionFetch('./api/stores').headers.get('Authorization'),'Bearer temporary')
+remember(null)
+assert.equal(sessionFetch('./api/stores').headers.get('Authorization'),null)
+console.log('Embedded session and restricted storage OK')

@@ -128,7 +128,7 @@ export async function advertising(workspace,{store,api,action,modal,dialog,esc,i
       <label>По<input type="date" name="end" required value="${data.end}" max="${data.end}"></label>
       ${sync?'<p class="muted">До 31 дня. Для WB нужно право «Продвижение», для Ozon — ключи Performance.</p>':
       `<label>Файл с итогами за выбранные даты<input type="file" name="file" accept=".xlsx,.csv" required></label>
-      <a class="link" download href="/api/ads/template.csv?store_id=${store.id}">Скачать пример CSV</a>
+      <a class="link" download href="./api/ads/template.csv?store_id=${store.id}">Скачать пример CSV</a>
       <p class="muted">Повторная загрузка за те же даты заменит отчёт файла. Строки одной кампании и артикула суммируются.</p>`}
       <button class="btn primary">${sync?'Запросить отчёт':'Загрузить'}</button>`,async fd=>{
       const {market,start,end}=Object.fromEntries(fd)

@@ -37,7 +37,7 @@ class Credentials(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
 
-def start_session(user, db, response):
+def start_session(user, db, response, request):
     now = int(time.time())
     sid = secrets.token_hex(24)
     db.execute(delete(Login).where(Login.expires <= now))
@@ -48,12 +48,21 @@ def start_session(user, db, response):
                         "exp": now + LIFETIME}, KEY, algorithm="HS256")
     response.set_cookie(COOKIE, token, max_age=LIFETIME, httponly=True,
                         secure=production() or os.getenv("COOKIE_SECURE") == "1", samesite="lax")
-    return {"email": user.email}
+    result = {"email": user.email}
+    # Keep ordinary standalone sessions HttpOnly. Embedded clients opt in at login.
+    if request.headers.get("x-sellerguard-auth", "").lower() == "bearer":
+        result.update(access_token=token, token_type="Bearer")
+    return result
 
 
 def get_login(request: Request, db: DB):
+    token = request.cookies.get(COOKIE, "")
+    if "authorization" in request.headers:
+        scheme, _, token = request.headers["authorization"].partition(" ")
+        if scheme.casefold() != "bearer" or not token or len(token)>4096 or not token.isascii():
+            return None
     try:
-        payload = jwt.decode(request.cookies.get(COOKIE, ""), KEY, algorithms=["HS256"],
+        payload = jwt.decode(token, KEY, algorithms=["HS256"],
                              issuer=ISSUER, audience=AUDIENCE,
                              options={"require": ["jti", "sub", "exp", "iat", "nbf", "iss", "aud"]})
     except jwt.InvalidTokenError:
@@ -112,7 +121,7 @@ def register(body: Credentials, db: DB, response: Response, request: Request):
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Этот email уже зарегистрирован. Войдите в аккаунт.")
-    return start_session(user, db, response)
+    return start_session(user, db, response, request)
 
 
 @router.post("/login")
@@ -125,7 +134,7 @@ def login(body: Credentials, db: DB, response: Response, request: Request):
         raise HTTPException(401, "Неверный email или пароль")
     if not user:
         raise HTTPException(401, "Неверный email или пароль")
-    return start_session(user, db, response)
+    return start_session(user, db, response, request)
 
 
 @router.get("/me")

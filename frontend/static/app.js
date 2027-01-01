@@ -1,9 +1,10 @@
-import {advertising} from './ads.js?v=ads1'
+import {sessionFetch,remember,read,write,downloadTemplate} from './session.js'
+import {advertising} from './ads.js?v=embed1'
 import {subscriptions} from './billing.js?v=stores1'
 import {updateUsage} from './assistant.js'
-import {owner,resetOwner} from './owner.js?v=stock1'
-import {initialDesk,renderDesk,waitForCells} from './campaign.js?v=stock1'
-import {importTools} from './import.js?v=stock1'
+import {owner,resetOwner} from './owner.js?v=embed1'
+import {initialDesk,renderDesk,waitForCells} from './campaign.js?v=embed1'
+import {importTools} from './import.js?v=embed1'
 import {simulator, rub, percent} from './calculator.js'
 
 const $ = (sel, scope=document) => scope.querySelector(sel)
@@ -29,9 +30,10 @@ async function requestApi(store,path,method,body){
     headers['Content-Type'] = 'application/json'
     body = JSON.stringify(body)
   }
-  const res = await fetch('/api' + path, {method, headers, body})
+  const res = await sessionFetch('./api' + path, {method, headers, body})
   if (res.status === 401 && email) {
-    location.replace('/')
+    remember(null)
+    location.replace('./')
     throw new Error('Войдите снова')
   }
   const data = await res.json().catch(() => ({}))
@@ -41,8 +43,17 @@ async function requestApi(store,path,method,body){
     throw Object.assign(new Error(data.detail.message),{paywall:true})
   }
   if (!res.ok) throw new Error(data.detail || 'Ошибка сервера. Попробуйте ещё раз.')
+  if(path==='/auth/login'||path==='/auth/register') remember(data.access_token||null)
+  if(path==='/auth/logout'||(path==='/auth/me'&&!data.email))remember(null)
   return data
 }
+
+document.addEventListener('click',e=>{
+  const link=e.target.closest('a[download]')
+  if(!link||e.defaultPrevented||!link.pathname.endsWith('/template.csv'))return
+  e.preventDefault()
+  action(()=>downloadTemplate(link))
+})
 
 function notify(text) {
   const el = $('#toast')
@@ -125,12 +136,12 @@ function theme(dark) {
 }
 $('#theme').onclick = () => {
   const dark = !document.documentElement.classList.contains('dark')
-  localStorage.setItem('sg-theme',dark?'dark':'light')
+  write('localStorage','sg-theme',dark?'dark':'light')
   theme(dark)
 }
 $('#logout').onclick = e => action(async () => {
   await api('/auth/logout','POST')
-  location.replace('/')
+  location.replace('./')
 }, e.currentTarget)
 
 let desk, state
@@ -154,7 +165,7 @@ async function activate(store){
   try{
     await waitForCells()
     activeStore=store
-    sessionStorage.setItem(storeCache(),store.id)
+    write('sessionStorage',storeCache(),store.id)
     fillStores()
     resetOwner(store.marketplace)
     openOnly=false
@@ -198,11 +209,11 @@ async function dashboard(address) {
   $('#email').textContent = email
   $('#landing').hidden = true
   $('#cabinet').hidden = false
-  theme(localStorage.getItem('sg-theme') === 'dark')
+  theme(read('localStorage','sg-theme') === 'dark')
   window.scrollTo(0,0)
   workspace.textContent = 'Загрузка каталога…'
   stores=(await api('/stores')).items
-  await activate(stores.find(s=>s.id===Number(sessionStorage.getItem(storeCache())))||stores[0])
+  await activate(stores.find(s=>s.id===Number(read('sessionStorage',storeCache())))||stores[0])
 }
 
 function route() {

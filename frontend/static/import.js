@@ -44,7 +44,7 @@ export function importTools({dialog,modal,api,esc,icon,icons,refresh,getProducts
           <div class="column-preview" aria-live="polite" hidden></div>
         </div>`).join('')}</div>
       <div id="quick-help" hidden class="text-sm muted">Если в файле есть столбец «Площадка», используем его. Для пустых значений берём выбранную площадку.
-        <a class="link flex items-center gap-2 mt-2" href="/api/template.csv" download>${icon('download')}Скачать пример CSV</a></div>
+        <a class="link flex items-center gap-2 mt-2" href="./api/template.csv" download>${icon('download')}Скачать пример CSV</a></div>
       <div class="import-footer"><span class="muted text-sm">Перетащите файлы или нажмите на зону<br>Excel (.xlsx) и CSV · до 100 МБ на пакет</span>
       <button class="btn primary" type="submit">Импортировать ${icon('arrow-right')}</button></div>`, async data=>{
       const fields = batch ? slots.slice(0,3) : slots.slice(3)

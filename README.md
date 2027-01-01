@@ -205,6 +205,26 @@ python run.py
 
 Локальная команда остаётся `python run.py`. При пустом или отсутствующем `DATABASE_URL` используется SQLite в `data/seller.db`. Для PostgreSQL подходят адреса с префиксом `postgres://`, `postgresql://` и `postgresql+psycopg://`. Драйвер psycopg 3 установлен через requirements.txt. Параметры подключения провайдера, включая `sslmode`, сохраняются. При старте создаются недостающие таблицы. Перенос локальных товаров, учётных записей и интеграций требует отдельной миграции данных.
 
+### Streamlit Community Cloud
+
+В [Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy) выберите репозиторий SellerGuard, ветку `main` и файл `streamlit_app.py`. Для этого проекта подходит Python 3.12. Откройте **Advanced settings → Secrets** и задайте значения на верхнем уровне TOML.
+
+```toml
+DATABASE_URL = "postgresql://USER:PASSWORD@HOST:5432/DB?sslmode=require"
+SECRET_KEY = "замените независимым случайным ключом"
+ENCRYPTION_KEY = "замените ключом Fernet"
+REVIEW_SIGNING_KEY = "замените независимым случайным ключом"
+SELLERGUARD_PRODUCTION = "1"
+```
+
+Скопируйте строку подключения у провайдера PostgreSQL. Для новой базы сгенерируйте три разных ключа командой `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`, выполняя её отдельно для каждого ключа. Для существующей базы используйте прежние секреты. При отсутствии `DATABASE_URL` SQLite годится только для временной демонстрации. Токен бота можно добавить как `TELEGRAM_BOT_TOKEN`. Пока облачное приложение спит, встроенный планировщик не работает.
+
+Локальный запуск Streamlit после установки зависимостей — `python -m streamlit run streamlit_app.py`. Локальные секреты можно поместить в `.streamlit/secrets.toml`, он исключён из Git. Обычная команда `python run.py` продолжает запускать FastAPI отдельно.
+
+[Streamlit ASGI](https://docs.streamlit.io/develop/concepts/architecture/asgi-and-fastapi) обслуживает кабинет по пути `/seller/` на том же домене. Встроенный сервер слушает только loopback на порту 8000, а если он уже занят, получает свободный локальный порт. Токен для встроенного кабинета доступен JavaScript и хранится в localStorage, при блокировке хранилища — в памяти вкладки. Не размещайте на этом же домене сторонние скрипты. Выход отзывает сессию на сервере.
+
+Проверки без браузера — `python tests/streamlit_smoke.py` для локального запуска с временной БД и `node tests/session.mjs` для авторизации в iframe.
+
 ### Hugging Face Spaces
 
 Создайте [Docker Space](https://huggingface.co/docs/hub/spaces-sdks-docker) и перенесите в его репозиторий файлы проекта вместе с Dockerfile и этим README. Контейнер запускает Uvicorn на порту 7860 в режиме production.

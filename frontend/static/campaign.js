@@ -1,3 +1,4 @@
+import {sessionFetch} from './session.js'
 import {lights,stockBadge,stockPanel,bindStock} from './stock.js?v=stock1'
 import {priceTools} from './price-tools.js'
 import {attachAssistant} from './assistant.js'
@@ -218,7 +219,7 @@ export function renderDesk({store,workspace,products,desk,state,icon,icons,esc,a
       notify(!desk.found?'Нет товаров для выгрузки':pending?'Дождитесь сохранения режима':'Сохраните изменения товара перед выгрузкой')
       return
     }
-    const urlForSelection='/api/desk/export.xlsx?'+new URLSearchParams({...filters(),store_id:store.id})
+    const urlForSelection='./api/desk/export.xlsx?'+new URLSearchParams({...filters(),store_id:store.id})
     const original=link.innerHTML
     link.setAttribute('aria-busy','true')
     link.textContent='Формируем Excel по фильтру…'
@@ -226,7 +227,7 @@ export function renderDesk({store,workspace,products,desk,state,icon,icons,esc,a
       try{
         await Promise.all([saveMode,edits])
         if(cellFailed)throw new Error('Последняя правка не сохранена. Проверьте ячейку перед выгрузкой.')
-        const response=await fetch(urlForSelection)
+        const response=await sessionFetch(urlForSelection)
         if(!response.ok) throw new Error(response.status===404?'Нет товаров по выбранным условиям':'Выгрузка не удалась. Проверьте доступ и повторите.')
         const url=URL.createObjectURL(await response.blob())
         const a=document.createElement('a')
@@ -291,7 +292,7 @@ export function renderDesk({store,workspace,products,desk,state,icon,icons,esc,a
       b.querySelector('strong').textContent=counts[b.dataset.filter]
     }
     $('#count').textContent='Найдено · '+desk.found
-    $('#download').href='/api/desk/export.xlsx?'+new URLSearchParams({...filters(),store_id:store.id})
+    $('#download').href='./api/desk/export.xlsx?'+new URLSearchParams({...filters(),store_id:store.id})
     $('#export-info').textContent='В Excel · '+desk.found+' товаров по фильтру со всех страниц. Итоги и исключения — на листе «Решения».'
     const pages=Math.max(1,Math.ceil(desk.found/desk.size))
     state.page=Math.min(pages,state.page)

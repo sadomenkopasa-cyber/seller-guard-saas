@@ -114,7 +114,7 @@ export async function owner(el,{api,action,modal,dialog,esc,icon,icons,notify,sh
         <label>По включительно<input type="date" name="end" value="${end}" required></label></div>
         <label>Файл Excel или CSV<input type="file" name="file" required accept=".xlsx,.csv"></label>
         <p class="muted text-sm">Укажите артикул, заказы, выкупы до возвратов, возвраты, выручку после возвратов, рекламу, штрафы и хранение. Суммы в рублях за период. Если расходов нет, укажите 0.</p>
-        <a href="/api/sales/template.csv" class="link" download>Скачать пример CSV</a>${replace}
+        <a href="./api/sales/template.csv" class="link" download>Скачать пример CSV</a>${replace}
         <button class="btn primary">Загрузить и рассчитать</button>`,f=>receive('/sales/import',f))
       if(ready){
         $('#sales-search').oninput=e=>{
