@@ -1,3 +1,9 @@
+---
+title: SellerGuard
+sdk: docker
+app_port: 7860
+---
+
 # SellerGuard · Модули 1–3
 
 Локальный кабинет для расчёта экономики продаж на Wildberries и Ozon.
@@ -198,6 +204,20 @@ python run.py
 ## Облачный запуск
 
 Локальная команда остаётся `python run.py`. При пустом или отсутствующем `DATABASE_URL` используется SQLite в `data/seller.db`. Для PostgreSQL подходят адреса с префиксом `postgres://`, `postgresql://` и `postgresql+psycopg://`. Драйвер psycopg 3 установлен через requirements.txt. Параметры подключения провайдера, включая `sslmode`, сохраняются. При старте создаются недостающие таблицы. Перенос локальных товаров, учётных записей и интеграций требует отдельной миграции данных.
+
+### Hugging Face Spaces
+
+Создайте [Docker Space](https://huggingface.co/docs/hub/spaces-sdks-docker) и перенесите в его репозиторий файлы проекта вместе с Dockerfile и этим README. Контейнер запускает Uvicorn на порту 7860 в режиме production.
+
+До запуска добавьте в **Settings → Secrets** три независимых значения `SECRET_KEY`, `ENCRYPTION_KEY` и `REVIEW_SIGNING_KEY`. Для новой установки выполните следующую команду три раза в Python-окружении проекта, по одному разу для каждого секрета.
+
+```sh
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Без `DATABASE_URL` используется временная SQLite. При замене контейнера данные могут исчезнуть. Для постоянных данных укажите в Secrets адрес доступной из Space базы PostgreSQL. При подключении существующей базы сохраните прежние ключи.
+
+Открывайте кабинет по [прямому адресу Space](https://huggingface.co/docs/hub/spaces-embed) вида `https://<space-subdomain>.hf.space`. Защита SellerGuard запрещает встраивание в iframe.
 
 ### Render
 

@@ -1,0 +1,17 @@
+**
+!requirements.txt
+!app/
+!app/*.py
+!frontend/
+!frontend/index.html
+!frontend/static/
+!frontend/static/*.js
+!frontend/static/*.css
+!frontend/static/*.woff2
+!frontend/static/*.png
+!frontend/static/*.svg
+!frontend/static/*-license.txt
+**/__pycache__/
+**/.env*
+**/*.db*
+**/*.sqlite*
