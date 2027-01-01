@@ -1,5 +1,15 @@
 """Streamlit entry point. The browser only connects to the HTTPS Quick Tunnel."""
+import streamlit as st
+
+st.set_page_config(page_title="SellerGuard", layout="wide", initial_sidebar_state="collapsed")
+steps = ("1. Подключение к базе данных...", "2. Запуск FastAPI...", "3. Поднятие защищённого канала...")
+placeholder = st.empty()
+status = placeholder.status("Запуск SellerGuard...", expanded=True)
+status.write(steps[0])
+
+# Send the first UI delta before importing the server and HTTP client.
 import atexit
+from collections import deque
 import errno
 import hashlib
 import os
@@ -15,7 +25,6 @@ import time
 from urllib.parse import urlsplit
 
 import httpx
-import streamlit as st
 from starlette.datastructures import MutableHeaders
 import uvicorn
 
@@ -40,13 +49,37 @@ def binary():
             and target.stat().st_size < 60_000_000 and os.access(target, os.X_OK)
             and hashlib.sha256(target.read_bytes()).hexdigest() == SHA256):
         return str(target)
+    # httpx timeout bounds each read. Also limit the entire transfer, including redirects.
+    finished = threading.Event()
+    failures = []
+    deadline = time.monotonic() + 10
+
+    def download():
+        try:
+            download_binary(target, deadline)
+        except Exception as exc:
+            failures.append(exc)
+        finally:
+            finished.set()
+
+    threading.Thread(target=download, name="seller-download", daemon=True).start()
+    if not finished.wait(10) or (failures and isinstance(failures[0], httpx.TimeoutException)):
+        raise LaunchError("Не удалось скачать cloudflared за 10 секунд.")
+    if failures:
+        raise failures[0]
+    return str(target)
+
+
+def download_binary(target, deadline):
     with tempfile.NamedTemporaryFile(dir="/tmp", delete=False) as out:
         temp = Path(out.name)
     try:
         digest = hashlib.sha256()
-        with httpx.stream("GET", DOWNLOAD, follow_redirects=True, timeout=30) as response, temp.open("wb") as out:
+        with httpx.stream("GET", DOWNLOAD, follow_redirects=True, timeout=10) as response, temp.open("wb") as out:
             response.raise_for_status()
             for chunk in response.iter_bytes():
+                if time.monotonic() >= deadline:
+                    raise LaunchError("Не удалось скачать cloudflared за 10 секунд.")
                 if out.tell()+len(chunk) > 60_000_000:
                     raise LaunchError("Неверный размер cloudflared.")
                 digest.update(chunk)
@@ -55,7 +88,6 @@ def binary():
             raise LaunchError("Контрольная сумма cloudflared не совпала. Запуск отменён.")
         temp.chmod(0o700)
         temp.replace(target)
-        return str(target)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -103,6 +135,11 @@ class Backend:
     """One loopback server per Streamlit process, shared across reruns and tabs."""
 
     def __init__(self, origin):
+        self.stage = 1
+        self.started_at = time.monotonic()
+        self.events = deque(maxlen=20)
+        self.done = threading.Event()
+        self.failure = None
         self.origin = origin
         self.process = None
         self.url = None
@@ -112,8 +149,40 @@ class Backend:
         self.stopping = threading.Event()
         self.worker = threading.Thread(target=self.run, name="seller-uvicorn", daemon=True)
 
+    def record(self, message):
+        self.events.append(f"{time.monotonic() - self.started_at:.2f} с  {message}")
+
+    def start(self):
+        try:
+            self.record("Проверка соединения с БД")
+            self.worker.start()
+            if error := self.check():
+                raise LaunchError(error)
+            self.stage = 3
+            self.record("FastAPI GET / → HTTP 200. Проверка cloudflared")
+            self.tunnel()
+        except LaunchError as exc:
+            self.failure = str(exc)
+        except httpx.HTTPStatusError as exc:
+            self.failure = f"Скачивание cloudflared завершилось с HTTP {exc.response.status_code}."
+        except Exception as exc:
+            self.failure = f"{type(exc).__name__} на этапе {self.stage}. Проверьте журнал Streamlit."
+        finally:
+            if self.failure:
+                self.record(self.failure)
+            self.done.set()
+            if self.failure:
+                self.close()
+
     def run(self):
         try:
+            from app.db import engine
+            with engine.connect() as connection:
+                connection.exec_driver_sql("SELECT 1")
+            if self.stopping.is_set():
+                return
+            self.stage = 2
+            self.record("БД отвечает. Запуск FastAPI")
             from app.main import app as fastapi
 
             async def wrapped(scope, receive, send):
@@ -158,9 +227,17 @@ class Backend:
                 self.error = "Сервер FastAPI остановился. Проверьте журнал Streamlit."
 
     def check(self, timeout=30):
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + 10
+        connected = False
         with httpx.Client(trust_env=False, timeout=2) as client:
-            while time.monotonic() < deadline:
+            while not self.stopping.is_set():
+                if self.stage == 2 and not connected:
+                    connected = True
+                    deadline = time.monotonic() + timeout
+                if time.monotonic() >= deadline:
+                    if not connected:
+                        return "База данных не ответила за 10 секунд. Проверьте DATABASE_URL и доступность БД."
+                    break
                 if self.error:
                     return self.error
                 if self.server and self.server.started and self.worker.is_alive():
@@ -185,6 +262,7 @@ class Backend:
             [binary(), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{self.port}"],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
             errors="replace", env=env)
+        self.record("cloudflared запущен. Ожидание ссылки и регистрации")
         ready = threading.Event()
         registered = threading.Event()
 
@@ -193,21 +271,34 @@ class Backend:
             for line in self.process.stdout:
                 if not self.url and (match := PUBLIC_URL.search(line)):
                     self.url = match.group()
+                    self.record("Получен адрес Quick Tunnel")
+                # Only expose diagnostic markers, never raw subprocess output.
+                for marker in ("ERR", "WRN", "timeout", "connection refused", "no such host",
+                               "failed to request quick tunnel", "failed to dial", "429", "TLS handshake"):
+                    if marker.lower() in line.lower().split() or (" " in marker and marker in line.lower()):
+                        self.record("cloudflared · " + marker)
                 if "Registered tunnel connection" in line:
+                    self.record("Туннель зарегистрирован")
                     registered.set()
                 if registered.is_set() and self.url:
                     ready.set()
             ready.set()
 
         threading.Thread(target=watch, daemon=True, name="seller-cloudflared").start()
-        if not ready.wait(45) or not registered.is_set() or not self.alive():
-            raise LaunchError("Cloudflare не подключился за 45 секунд или завершил работу. "
+        if not ready.wait(15):
+            raise LaunchError("Cloudflare не подключился за 15 секунд. "
+                              "Проверьте доступность Quick Tunnels и исходящих соединений на порт 7844.")
+        if not registered.is_set() or not self.alive():
+            self.record(f"cloudflared завершился, код {self.process.poll()}")
+            raise LaunchError("Cloudflare завершил работу до подключения. "
                               "Проверьте доступность Quick Tunnels и исходящих соединений на порт 7844.")
 
     def alive(self):
         return bool(self.url and self.worker.is_alive() and self.process.poll() is None)
 
     def close(self):
+        if self.stopping.is_set():
+            return
         self.stopping.set()
         if self.process and self.process.poll() is None:
             self.process.terminate()
@@ -218,7 +309,8 @@ class Backend:
                 self.process.wait()
         if self.server:
             self.server.should_exit = True
-        self.worker.join(timeout=5)
+        if self.worker.ident is not None:
+            self.worker.join(timeout=5)
 
 
 def release(service):
@@ -226,25 +318,17 @@ def release(service):
     service.close()
 
 
-@st.cache_resource(show_spinner=False, validate=lambda service: service.alive(), on_release=release)
+@st.cache_resource(show_spinner=False, validate=lambda service: not service.done.is_set() or service.alive(), on_release=release)
 def launch(_origin):
     configure()
     os.environ["SELLERGUARD_PRODUCTION"] = "1"
     service = Backend(_origin)
-    service.worker.start()
-    try:
-        if error := service.check():
-            raise LaunchError(error)
-        service.tunnel()
-    except Exception:
-        service.close()
-        raise
+    threading.Thread(target=service.start, name="seller-startup", daemon=True).start()
     atexit.register(service.close)
     return service
 
 
 def dashboard():
-    st.set_page_config(page_title="SellerGuard", layout="wide", initial_sidebar_state="collapsed")
     # A cloud proxy can rewrite Host to an internal address.
     browser_host = urlsplit(st.context.url or "").hostname or ""
     host = urlsplit("//" + st.context.headers.get("Host", "")).hostname or browser_host
@@ -256,15 +340,27 @@ def dashboard():
         origin = "http://" + host + ":*"
     else:
         origin = "'none'"
+    service = None
     try:
-        with st.spinner("Запускаем SellerGuard и подключаем защищённый туннель…"):
-            service = launch(origin)
+        service = launch(origin)
+        shown = 1
+        while True:
+            finished = service.done.wait(.1)
+            while shown < service.stage:
+                status.write(steps[shown])
+                shown += 1
+            if finished:
+                break
+        if service.failure:
+            raise LaunchError(service.failure)
     except Exception as exc:
-        message = str(exc) if isinstance(exc, LaunchError) else (
-            f"Ошибка подключения cloudflared ({type(exc).__name__}). Проверьте доступ к GitHub и Cloudflare.")
+        message = str(exc) if isinstance(exc, LaunchError) else startup_message(exc)
+        status.update(label="Ошибка запуска SellerGuard", state="error", expanded=True)
         st.error("Не удалось открыть SellerGuard. " + message)
+        st.code("\n".join(service.events.copy()) if service else "Настройка окружения · " + message)
         st.button("Повторить запуск")
         return
+    placeholder.empty()
     st.html("""
         <style>
         [data-testid="stHeader"], [data-testid="stToolbar"], footer {display:none!important}

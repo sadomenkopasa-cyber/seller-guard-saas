@@ -42,7 +42,7 @@ def database_url():
 
 URL = database_url()
 engine = create_engine(URL, hide_parameters=True, pool_pre_ping=True, connect_args=(
-    {"check_same_thread": False, "timeout": 10} if URL.startswith("sqlite") else {}
+    {"check_same_thread": False, "timeout": 10} if URL.startswith("sqlite") else {"connect_timeout": 10} if URL.startswith("postgresql") else {}
 ))
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 

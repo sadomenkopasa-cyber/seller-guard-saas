@@ -23,18 +23,33 @@ def verify_frame(port, expected_error=None):
     with connect(url,subprotocols=["streamlit"],proxy=None,open_timeout=8,close_timeout=2) as ws:
         cmd=BackMsg()
         cmd.rerun_script.query_string=""
+        start = time.monotonic()
+        stages = []
+        error_seen = False
         ws.send(cmd.SerializeToString())
         for _ in range(50):
             msg=ForwardMsg.FromString(ws.recv(timeout=10))
             if msg.HasField("delta"):
                 element=msg.delta.new_element
+                if element.HasField("markdown"):
+                    body = element.markdown.body
+                    if body.startswith(("1. Подключение", "2. Запуск", "3. Поднятие")):
+                        stages.append(int(body[0]))
+                        if stages == [1]:
+                            elapsed = time.monotonic() - start
+                            print(f"First status: {elapsed:.3f}s")
+                            assert elapsed < 1
                 if element.HasField("exception"):
                     raise AssertionError(element.exception.message)
                 if element.HasField("alert") and expected_error:
                     assert expected_error in element.alert.body, element.alert.body
                     assert "private-test-value" not in element.alert.body
+                    error_seen = True
+                if error_seen and element.HasField("code"):
+                    assert stages and "private-test-value" not in element.code.code_text
                     return
                 if element.HasField("iframe"):
+                    assert stages == [1, 2, 3], stages
                     assert not expected_error, "Unexpected iframe after startup failure"
                     assert element.iframe.src=="https://demo-test.trycloudflare.com" and element.iframe.scrolling
                     return
@@ -88,6 +103,12 @@ def smoke(failure=None):
         script=(source/"streamlit_app.py").read_text(encoding="utf-8")
         assert script.count('[binary(), "tunnel"')==1
         script=script.replace('[binary(), "tunnel"', '[__import__("sys").executable, "-u", "fake.py", "tunnel"')
+        script=script.replace("from app.db import engine", "time.sleep(1.2); from app.db import engine")
+        if failure == "База данных не ответила":
+            script = script.replace("deadline = time.monotonic() + 10", "deadline = time.monotonic() + .3")
+        if failure == "Cloudflare не подключился":
+            script = script.replace("ready.wait(15)", "ready.wait(.8)")
+            (folder/"stall").touch()
         (folder/"streamlit_app.py").write_text(script, encoding="utf-8")
         (folder/"fake.py").write_text("""
 import sys, time, os, urllib.request
@@ -95,6 +116,7 @@ assert 'DATABASE_URL' not in os.environ
 url=sys.argv[-1]
 assert urllib.request.urlopen(url).status==200
 with open('started','a') as f: print(url,file=f)
+if os.path.exists("stall"): time.sleep(3)
 print('| https://demo-test.trycloudflare.com |')
 if os.path.exists("fail-tunnel"): sys.exit(1)
 print('Registered tunnel connection')
@@ -138,7 +160,7 @@ for _ in range(120):
                         time.sleep(.1)
                     verify_frame(port, failure)
                     if failure:
-                        assert (folder/"started").exists() == (failure=="Cloudflare")
+                        assert (folder/"started").exists() == failure.startswith("Cloudflare")
                         print("Visible startup error OK:",failure)
                         return
                     verify_frame(port)
@@ -161,3 +183,5 @@ if __name__=="__main__":
     smoke("ENCRYPTION_KEY")
     smoke("OperationalError")
     smoke("Cloudflare")
+    smoke("База данных не ответила")
+    smoke("Cloudflare не подключился")
