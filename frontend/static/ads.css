@@ -1,0 +1,65 @@
+.ad-page{font-size:14px;font-variant-numeric:tabular-nums;--tone:var(--blue)}
+.ad-page h1{font-size:clamp(22px,2.4vw,30px);letter-spacing:-.04em;font-weight:800;line-height:1.2}
+.ad-top,.ad-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ad-top>div{margin-right:auto}
+.ad-top p{margin-top:5px}
+.ad-tools{margin:18px 0}
+.ad-tools .ad-tools{margin:0;gap:6px}
+.ad-tools input,.ad-tools select{width:auto;max-width:100%;font-size:13px;background:var(--card)}
+.ad-tools input{min-width:min(100%,235px)}
+.ad-tools [data-flag]{border-radius:20px;padding:7px 12px;color:var(--tone);font-weight:700;font-size:12px;background:var(--card);border:1px solid var(--line)}
+.ad-tools [data-flag]:is([aria-pressed=true],:hover){border-color:var(--tone);background:color-mix(in srgb,var(--tone) 10%,var(--card))}
+.ad-loss{--tone:var(--red)}
+.ad-good{--tone:var(--green)}
+.ad-ctr,.ad-conversion,.ad-even{--tone:var(--amber)}
+.ad-unknown,.ad-empty{--tone:var(--muted)}
+.ad-kpi,.ad-funnel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}
+.ad-kpi article,.ad-funnel,.ad-scroll,.ad-placeholder,.ad-method{border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden}
+.ad-kpi article,.ad-funnel>div{padding:18px;display:grid;gap:5px;align-content:space-between}
+.ad-kpi article{box-shadow:0 6px 16px #132b6205}
+.ad-page small,.ad-kpi span,.ad-funnel span,.ad-method p{color:var(--muted);font-size:12px}
+.ad-kpi span,.ad-funnel span{font-weight:650;font-size:13px}
+.ad-kpi b,.ad-funnel b{font-size:clamp(17px,2vw,24px);letter-spacing:-.04em;overflow-wrap:anywhere}
+.ad-kpi .ad-loss b{color:var(--red)}
+.ad-funnel{gap:0;background:linear-gradient(115deg,var(--soft),var(--card))}
+.ad-funnel>div{position:relative;padding-left:28px}
+.ad-funnel>div:not(:last-child):after{position:absolute;content:"";right:3px;top:calc(50% - 8px);width:16px;height:16px;border:solid var(--blue);border-width:2px 2px 0 0;transform:rotate(45deg);opacity:.5}
+.ad-funnel b{color:var(--blue)}
+.ad-scroll{overflow:auto}
+.ad-scroll table{width:100%;font-size:13px}
+.ad-scroll td,.ad-scroll th{padding:14px 10px;text-align:right;white-space:nowrap;vertical-align:top}
+.ad-scroll th{font-size:12px;color:var(--muted);background:var(--bg)}
+.ad-scroll td{border-top:1px solid var(--line)}
+.ad-scroll :is(td,th):is(:first-child,:last-child){text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:170px}
+.ad-scroll td:first-child{max-width:240px;padding-left:16px}
+.ad-scroll td:last-child{max-width:224px}
+.ad-scroll small{display:block;font-size:11px;margin:3px 0}
+.ad-scroll summary,.ad-scroll td:nth-child(9){color:var(--tone);font-weight:700}
+.ad-scroll summary{cursor:pointer;background:color-mix(in srgb,var(--tone) 9%,var(--card));border-radius:8px;padding:6px 9px;width:fit-content;font-size:12px}
+.ad-scroll p{white-space:normal;line-height:1.5;margin:8px 0}
+.ad-method{margin:16px 0;padding:16px}
+.ad-method summary{font-weight:700;cursor:pointer}
+.ad-method p{margin-top:8px;line-height:1.6}
+.ad-placeholder{padding:44px 20px;text-align:center;color:var(--muted)}
+.ad-placeholder h2{color:var(--ink);font-size:19px;font-weight:700;margin:12px}
+.ad-placeholder p{max-width:480px;margin:auto}
+.ad-placeholder svg{margin:auto;color:var(--blue);width:36px;height:36px}
+#ad-secret{display:grid;gap:14px}
+#ad-secret .ad-auto{display:flex;align-items:center;gap:8px}
+#ad-secret input[type=checkbox]{width:17px;height:17px;flex:none}
+@media(max-width:1050px){#tabs a span span{display:none}}
+@media(max-width:760px){
+.ad-top .btn{font-size:12px;padding:9px;min-height:40px;height:auto}
+.ad-kpi,.ad-funnel{grid-template-columns:1fr 1fr;gap:6px}
+.ad-kpi article,.ad-funnel>div{padding:12px}
+.ad-funnel>div:nth-child(2):after{display:none}
+.ad-scroll table,.ad-scroll tbody,.ad-scroll td{display:block}
+.ad-scroll thead{display:none}
+.ad-scroll tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:12px;gap:9px;border-bottom:1px solid var(--line)}
+.ad-scroll tbody tr td{border:none;text-align:left;padding:0;white-space:normal;overflow-wrap:anywhere}
+.ad-scroll tbody tr td:is(:first-child,:last-child){grid-column:1/-1;width:100%;min-width:0;max-width:none;padding:0}
+.ad-scroll td[data-label]:before{display:block;content:attr(data-label);font-size:11px;color:var(--muted)}
+.ad-tools input,.ad-tools select{width:100%}
+#tabs{overflow-x:auto}
+#tabs a{min-width:58px}
+}

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SellerGuard — контроль прибыли на Wildberries и Ozon</title>
+  <meta name="description" content="Проверьте маржу, скидки и безопасную цену до участия в акциях Wildberries и Ozon.">
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="preload" href="/static/cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/app.css?v=tips2">
+  <link rel="stylesheet" href="/static/owner.css">
+  <link rel="stylesheet" href="/static/assistant.css">
+  <link rel="stylesheet" href="/static/billing.css">
+  <link rel="stylesheet" href="/static/reviews.css">
+  <link rel="stylesheet" href="/static/cells.css">
+  <link rel="stylesheet" href="/static/stores.css">
+  <link rel="stylesheet" href="/static/ads.css?v=ads1">
+  <link rel="stylesheet" href="/static/stock.css?v=stock1">
+  <script defer src="/static/icons.js"></script>
+  <script type="module" src="/static/app.js?v=ads1"></script>
+</head>
+<body>
+<div id="landing">
+  <header class="top">
+    <div class="wrap flex items-center justify-between">
+      <a class="brand" href="/"><img src="/static/logo.svg" alt="">SellerGuard</a>
+      <nav class="hidden lg:flex items-center gap-9">
+        <a href="#features">Возможности</a><a href="#demo">Симулятор</a><a href="#pricing">Тарифы</a><a href="#faq">Вопросы и ответы</a>
+      </nav>
+      <div class="flex items-center gap-3 md:gap-6">
+        <button data-auth="login" class="login">Войти</button>
+        <button data-auth="register" class="btn primary head-cta">Начать бесплатно</button>
+        <button id="menu-btn" class="lg:hidden" aria-label="Меню" aria-expanded="false"><i data-lucide="menu"></i></button>
+      </div>
+    </div>
+    <nav id="menu" hidden><a href="#features">Возможности</a><a href="#demo">Симулятор</a><a href="#pricing">Тарифы</a><a href="#faq">Вопросы и ответы</a></nav>
+  </header>
+  <main>
+    <div class="sky">
+      <section class="wrap hero">
+        <div class="intro">
+          <div class="eyebrow"><span></span>Для селлеров Wildberries и Ozon</div>
+          <h1>Защитите прибыль<br><span>на маркетплейсах</span></h1>
+          <p>Проверьте, как скидки и реклама влияют на маржу. Рассчитайте безопасную цену для каждого товара до&nbsp;старта акции.</p>
+          <div class="flex actions">
+            <button class="btn primary" data-auth="register">Попробовать бесплатно <i data-lucide="arrow-right"></i></button>
+            <a class="btn secondary" href="#demo"><i data-lucide="circle-play"></i>Смотреть демо</a>
+          </div>
+          <div class="perks flex flex-wrap"><span><i data-lucide="check"></i>Без привязки карты</span><span><i data-lucide="check"></i>15 тестовых товаров</span></div>
+        </div>
+        <img class="illustration" src="/static/hero.png" width="1402" height="1122" alt="Синий щит SellerGuard между логотипами WB и Ozon" fetchpriority="high">
+      </section>
+      <section class="wrap grid md:grid-cols-3 gap-5" id="features" aria-label="Возможности подписки">
+        <article class="feature">
+          <div class="tile"><i data-lucide="shield-check"></i></div>
+          <h2>Защита от убытков 24/7</h2>
+          <p>Проверяйте цены по расписанию. Сторож заметит убыточную скидку и падение маржи ниже цели.</p>
+        </article>
+        <article class="feature">
+          <div class="tile sky-icon"><i data-lucide="send"></i></div>
+          <h2>Уведомления в Telegram</h2>
+          <p>Получайте сигнал о риске с артикулом, текущей маржой и безопасной ценой продажи.</p>
+        </article>
+        <article class="feature">
+          <div class="tile violet"><i data-lucide="chart-no-axes-combined"></i></div>
+          <h2>Отчёт собственника</h2>
+          <p>Каждый понедельник получайте сводку по продажам, возвратам и расходам за прошлую неделю с топом прибыльных и убыточных товаров.</p>
+        </article>
+      </section>
+    </div>
+    <section class="wrap block-section" id="demo">
+      <div class="text-center mb-9"><h2>Проверьте скидку в симуляторе</h2>
+      <p class="muted mt-3">Измените условия акции для примера с городским рюкзаком.</p></div>
+      <div id="preview"></div>
+    </section>
+    <section id="pricing" class="wrap block-section"></section>
+    <section id="faq" class="wrap block-section">
+      <h2 class="text-center mb-9">Вопросы и ответы</h2>
+      <details><summary>Как добавить товары?</summary><p>Загрузите Excel или CSV по шаблону из кабинета, добавьте товары вручную или начните с 15 тестовых позиций.</p></details>
+      <details><summary>Можно ли пользоваться без API-ключей?</summary><p>Да. Для каталога и расчёта маржи нужны только данные самого товара. Ключи можно сохранить позже в разделе интеграций.</p></details>
+      <details><summary>Что доступно сейчас и сколько это стоит?</summary><p>Старт бесплатен для каталога до 25 товаров. Автоматический мониторинг и отчёты в Telegram доступны на тарифах Профи и Бизнес.</p></details>
+      <details><summary>Как считается минимальная безопасная цена?</summary><p>Симулятор учитывает закупку, логистику с поправкой на выкуп, налог, комиссию, рекламу и целевую маржу. Вы увидите и минимальную цену продажи, и цену, которую нужно поставить до скидки.</p></details>
+    </section>
+  </main>
+  <footer class="wrap flex items-center justify-between py-8 border-t"><a class="brand" href="/"><img src="/static/logo.svg" alt="">SellerGuard</a><button class="link" data-auth="register">Создать аккаунт</button></footer>
+</div>
+<div id="cabinet" hidden>
+  <header class="top">
+    <div class="wrap flex items-center justify-between">
+      <a class="brand" href="#products"><img src="/static/logo.svg" alt="">SellerGuard</a>
+      <div class="flex gap-2 sm:gap-4 items-center">
+        <a href="#settings" data-ai-count class="link hidden md:block text-sm"></a>
+        <span id="email" class="truncate max-w-56 hidden sm:block muted text-sm"></span>
+        <button class="icon" id="theme" title="Сменить тему" aria-label="Сменить тему"></button>
+        <button class="icon" id="logout" title="Выйти" aria-label="Выйти"><i data-lucide="log-out"></i></button>
+      </div>
+    </div>
+    <div class="wrap subscription-bar"><div class="store-picker">
+        <select id="store-list" aria-label="Текущий магазин"></select>
+        <button id="new-store" class="link" type="button">+ Добавить магазин</button>
+      </div><a href="#plans" id="subscription"></a><a class="link" href="#plans">Улучшить тариф</a></div>
+    <nav class="wrap flex gap-3 sm:gap-8" id="tabs">
+      <a href="#products"><i data-lucide="layout-dashboard"></i><span>Пульт <span>(Аудит и симулятор)</span></span></a>
+      <a href="#ads"><i data-lucide="chart-column"></i><span>Реклама <span>и воронка</span></span></a>
+      <a href="#alerts"><i data-lucide="bell"></i><span>Журнал алертов <span>и отчёты</span></span></a>
+      <a href="#settings"><i data-lucide="plug"></i><span>Интеграции <span>API и Telegram</span></span></a>
+      <a href="#admin" id="admin-link" hidden><i data-lucide="shield"></i><span>Админ-панель</span></a>
+    </nav>
+  </header>
+  <main class="wrap py-9" id="workspace"></main>
+</div>
+<dialog id="dialog"><div id="modal"></div><button id="close" class="icon" aria-label="Закрыть"><i data-lucide="x"></i></button></dialog>
+<div role="status" id="toast" hidden></div>
+<div id="desk-hint" role="tooltip" aria-hidden="true"></div>
+</body></html>

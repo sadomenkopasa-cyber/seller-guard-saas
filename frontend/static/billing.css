@@ -1,0 +1,28 @@
+#tabs [hidden]{display:none}
+.subscription-bar,.plan-heading,.plan-controls,.plan-footer,#promo-form,.admin-row,.plan-card>div:first-child{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.subscription-bar{justify-content:flex-end;font-size:13px;padding-block:4px}
+#subscription,.plan-note,.plan-card small{background:var(--soft);color:var(--blue);border-radius:24px;padding:7px 13px}
+.plan-note{padding:16px;border-radius:14px;line-height:1.75}
+.plan-heading,.plan-footer,.plan-card>div:first-child{justify-content:space-between}
+.plan-heading{margin-bottom:18px}
+.plan-switch{border-radius:13px;background:var(--soft);padding:4px;font-size:14px;font-weight:700;display:flex}
+.plan-switch button{padding:8px 13px;border-radius:10px;color:var(--muted)}
+.plan-switch [aria-pressed=true]{color:var(--blue);background:var(--card);box-shadow:0 2px 6px #17366918}
+.plan-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:26px 0 16px}
+.plan-card,.admin-row,.plan-footer{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(18px,2vw,32px)}
+.plan-card{display:flex;flex-direction:column;gap:18px}
+.plan-card.featured{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue),0 14px 36px #245bfa12;background:linear-gradient(160deg,var(--soft),var(--card) 44%)}
+.plan-card strong{font-size:21px}
+.plan-card small{font-weight:800;font-size:12px}
+.plan-price{font-size:clamp(24px,2.4vw,36px);font-weight:800;letter-spacing:-.04em}
+.plan-price span{font-size:15px;color:var(--muted);letter-spacing:normal}
+.plan-card ul{margin-bottom:auto;line-height:1.55;font-size:14px}
+.plan-card li{padding:6px 0 6px 22px;position:relative}
+.plan-card li:before{content:'✓';position:absolute;left:0;color:var(--green);font-weight:800}
+.plan-footer,#management h3{margin:26px 0 15px}
+#promo-form{align-items:flex-end}
+.admin-row{margin-bottom:10px;padding:16px;font-size:14px}
+.admin-row>div{flex:1 1 270px;overflow-wrap:anywhere;line-height:1.8}
+.admin-row .btn{font-size:13px;min-height:36px;padding:7px 12px}
+@media(max-width:900px){.plan-grid{grid-template-columns:1fr}.subscription-bar{justify-content:space-between;font-size:12px;gap:5px}.plan-controls{gap:6px}.plan-switch button{padding:8px}.admin-row .btn{flex-grow:1}}
+@media(max-width:520px){#tabs a{font-size:10px}#tabs a span span{display:none}.plan-controls{font-size:12px}#subscription{padding:6px 9px}}

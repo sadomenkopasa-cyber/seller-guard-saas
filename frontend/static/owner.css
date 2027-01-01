@@ -1,0 +1,49 @@
+#owner{margin-bottom:38px;font-variant-numeric:tabular-nums}
+.owner-heading,.period-bar,.owner-card span,.calc-note div,.sales-table label{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.owner-heading,.calc-note div{justify-content:space-between}
+.owner-heading{margin-bottom:18px}
+.owner-heading p,.owner-card small,.owner-note,.calc-note p,.report-pages{font-size:13px;color:var(--muted);margin-top:5px}
+.owner-panel,.owner-card{border:1px solid var(--line);border-radius:17px;background:var(--card);padding:17px}
+.owner-panel{margin:14px 0}
+#owner .period-bar select,#owner .period-bar input:not([type=checkbox]){width:auto;min-width:0;margin:0;height:37px;font-size:13px;padding:4px 8px;max-width:100%}
+#owner .btn{font-size:13px;min-height:38px;padding:8px 13px}
+#owner .link{font-size:13px}
+#owner button:disabled{cursor:default}
+#range{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-left:auto}
+.actions-row{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.owner-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.owner-card{display:flex;flex-direction:column;justify-content:space-between}
+.owner-card span{font-size:14px;font-weight:700;color:var(--muted);gap:8px}
+.owner-card span svg{color:var(--blue)}
+.owner-card strong{font-size:clamp(21px,2vw,30px);letter-spacing:-.04em;margin-top:12px;overflow-wrap:anywhere}
+.owner-card.gain,.owner-card.loss{background:color-mix(in srgb,currentColor 6%,var(--card));border-color:color-mix(in srgb,currentColor 35%,var(--line))}
+#owner .owner-note{margin:8px 2px}
+#owner .warn{color:var(--amber)}
+#owner .calc-note{font-size:14px}
+#owner .calc-note summary{font-size:14px;font-weight:750}
+.calc-note div{padding:7px 0;border-bottom:1px solid var(--line)}
+.calc-note span:first-letter{text-transform:uppercase}
+#owner .calc-note p{font-size:13px;line-height:1.55}
+.sales-table h2{font-size:19px;font-weight:800;margin-right:auto}
+.sales-table .period-bar{margin-bottom:15px}
+.sales-table .report-pages{justify-content:center;margin:14px 0 0}
+.sales-table tr.negative td{background:color-mix(in srgb,var(--red) 6%,var(--card))}
+.sales-table td:last-child{font-weight:800}
+@media(min-width:768px){.sales-table :is(td,th):not(:first-child){text-align:right}}
+@media(max-width:850px){.owner-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#range{margin:0}}
+@media(max-width:767px){
+  #owner .owner-panel,.owner-card{padding:12px}
+  .owner-card span{font-size:12px}
+  .owner-card span svg{display:none}
+  .owner-card small{font-size:11px}
+  .owner-card strong{font-size:18px}
+  .owner-grid{gap:7px}
+  #owner .toggle button{padding-inline:6px}
+  #owner .sales-table tr td{grid-row:auto}
+  #owner .sales-table tr.negative{background:color-mix(in srgb,var(--red) 6%,var(--card))}
+  #owner .sales-table tr.negative td{background:transparent}
+  #owner .sales-table tr{font-size:13px;padding:14px 8px}
+  #owner .actions-row .btn,#owner .actions-row .link{width:100%}
+  #owner .period-bar input[type=date]{max-width:46%}
+  #owner .period-bar #sales-search{width:100%}
+}
