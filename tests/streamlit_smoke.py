@@ -13,7 +13,7 @@ import httpx
 from cryptography.fernet import Fernet
 
 
-def verify_frame(port):
+def verify_frame(port, expected_error=None):
     # Exercise the actual Streamlit script, not just its static HTML shell.
     from websockets.sync.client import connect
     from streamlit.proto.BackMsg_pb2 import BackMsg
@@ -30,7 +30,12 @@ def verify_frame(port):
                 element=msg.delta.new_element
                 if element.HasField("exception"):
                     raise AssertionError(element.exception.message)
+                if element.HasField("alert") and expected_error:
+                    assert expected_error in element.alert.body, element.alert.body
+                    assert "private-test-value" not in element.alert.body
+                    return
                 if element.HasField("iframe"):
+                    assert not expected_error, "Unexpected iframe after startup failure"
                     assert element.iframe.src=="/seller/" and element.iframe.scrolling
                     return
             if msg.HasField("script_finished"):
@@ -75,7 +80,7 @@ def verify(c):
     print("Streamlit + FastAPI: iframe, production keys, cookie-free JWT, import, export, logout OK")
 
 
-def smoke():
+def smoke(failure=None):
     source=Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as work:
         folder=Path(work)
@@ -86,6 +91,10 @@ def smoke():
         settings={k:Fernet.generate_key().decode() for k in ("SECRET_KEY","ENCRYPTION_KEY","REVIEW_SIGNING_KEY")}
         settings.update(SELLERGUARD_PRODUCTION="1",SELLERGUARD_WORKER="0",
                         DATABASE_URL="sqlite:///"+(folder/"ui.db").as_posix())
+        if failure=="ENCRYPTION_KEY":
+            settings["ENCRYPTION_KEY"]="private-test-value"
+        if failure=="OperationalError":
+            settings["DATABASE_URL"]="sqlite:///"+(folder/"private-test-value"/"db.sqlite").as_posix()
         (folder/".streamlit"/"secrets.toml").write_text(
             "".join(f"{k} = {json.dumps(v)}\n" for k,v in settings.items()),encoding="utf-8")
         env=dict(os.environ,SELLERGUARD_DATA=str(folder/"data"),PYTHONDONTWRITEBYTECODE="1")
@@ -110,7 +119,11 @@ def smoke():
                         except httpx.ConnectError:
                             pass
                         time.sleep(.1)
-                    verify_frame(port)
+                    verify_frame(port, failure)
+                    if failure:
+                        assert client.get("/seller/").status_code==503
+                        print("Visible startup error OK:",failure)
+                        return
                     verify(client)
                     assert (folder/"ui.db").exists()
             except Exception:
@@ -123,3 +136,5 @@ def smoke():
 
 if __name__=="__main__":
     smoke()
+    smoke("ENCRYPTION_KEY")
+    smoke("OperationalError")

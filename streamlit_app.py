@@ -5,6 +5,7 @@ import errno
 import os
 import socket
 import threading
+import time
 
 import httpx
 import streamlit as st
@@ -26,37 +27,111 @@ def configure():
         pass  # Local Streamlit can use the same environment or .env as run.py.
 
 
+def startup_message(exc):
+    # The dashboard can be public. Never display raw DB URLs, credentials or tracebacks.
+    message = str(exc)
+    if "Fernet" in message or "base64" in message.lower():
+        return "ENCRYPTION_KEY должен быть ключом Fernet (32 байта в кодировке Base64)."
+    if isinstance(exc, RuntimeError) and message.startswith((
+        "В production требуется переменная ", "Нужны три разных ключа", "JWT_SECRET должен"
+    )):
+        return message
+    if isinstance(exc, (ImportError, ModuleNotFoundError)):
+        return f"Не удалось импортировать модуль {exc.name or 'приложения'}. Проверьте requirements.txt."
+    if type(exc).__module__.startswith(("sqlalchemy", "psycopg")):
+        reason = "Проверьте DATABASE_URL и доступность базы данных."
+        for marker, hint in (
+            ("password authentication failed", "База данных отклонила логин или пароль."),
+            ("connection refused", "База данных отклонила подключение."),
+            ("timeout", "Превышено время подключения к базе данных."),
+            ("resolve host", "Не удалось определить адрес сервера базы данных."),
+            ("permission denied", "Недостаточно прав для работы со схемой базы данных."),
+        ):
+            if marker in message.lower():
+                reason = hint
+                break
+        return f"{type(exc).__name__} · {reason}"
+    return f"{type(exc).__name__} при запуске FastAPI. Подробности в журнале Streamlit."
+
+
+class Backend:
+    """One loopback server per Streamlit process, shared across reruns and tabs."""
+
+    def __init__(self):
+        self.port = 8000
+        self.error = None
+        self.server = None
+        self.stopping = threading.Event()
+        self.worker = threading.Thread(target=self.run, name="seller-uvicorn", daemon=True)
+
+    def run(self):
+        try:
+            configure()
+            from app.main import app as fastapi
+
+            async def wrapped(scope, receive, send):
+                # Uvicorn handles lifespan failures internally. Capture the reason first.
+                if scope["type"] != "lifespan":
+                    return await fastapi(scope, receive, send)
+                try:
+                    await fastapi(scope, receive, send)
+                except Exception as exc:
+                    self.error = startup_message(exc)
+                    raise
+
+            with socket.socket() as sock:
+                try:
+                    sock.bind(("127.0.0.1", self.port))
+                except OSError as exc:
+                    if exc.errno != errno.EADDRINUSE:
+                        raise
+                    # Do not proxy credentials to an unrelated local process.
+                    sock.bind(("127.0.0.1", 0))
+                self.port = sock.getsockname()[1]
+                self.server = uvicorn.Server(uvicorn.Config(
+                    wrapped, host="127.0.0.1", port=self.port, log_config=None, access_log=False,
+                    forwarded_allow_ips="127.0.0.1", lifespan="on", ws="none"))
+                if not self.stopping.is_set():
+                    self.server.run(sockets=[sock])
+        except (Exception, SystemExit) as exc:
+            self.error = self.error or startup_message(exc)
+        finally:
+            if not self.stopping.is_set() and not self.error:
+                self.error = "Сервер FastAPI остановился. Проверьте журнал Streamlit."
+
+    def check(self, timeout=30):
+        deadline = time.monotonic() + timeout
+        with httpx.Client(trust_env=False, timeout=2) as client:
+            while time.monotonic() < deadline:
+                if self.error:
+                    return self.error
+                if self.server and self.server.started and self.worker.is_alive():
+                    try:
+                        response = client.get(f"http://127.0.0.1:{self.port}/")
+                    except httpx.RequestError:
+                        pass
+                    else:
+                        if response.status_code != 200:
+                            return f"Главная страница FastAPI вернула HTTP {response.status_code}."
+                        if b"SellerGuard" not in response.content:
+                            return "FastAPI вернул неожиданную главную страницу."
+                        return None
+                time.sleep(.15)
+        return "FastAPI не ответил за 30 секунд. Проверьте доступность базы данных и повторите проверку."
+
+
 @asynccontextmanager
 async def lifespan(application):
-    configure()
-    from app.main import app as fastapi
-
-    # A single server per Streamlit process, independent of reruns and user tabs.
-    with socket.socket() as sock:
-        try:
-            sock.bind(("127.0.0.1", 8000))
-        except OSError as exc:
-            if exc.errno != errno.EADDRINUSE:
-                raise
-            # Never forward credentials to another process occupying port 8000.
-            sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(
-            fastapi, host="127.0.0.1", port=port, log_config=None, access_log=False,
-            forwarded_allow_ips="127.0.0.1", lifespan="on", ws="none"))
-        worker = threading.Thread(target=server.run, kwargs={"sockets": [sock]},
-                                  name="seller-uvicorn", daemon=True)
-        worker.start()
-        try:
-            async with asyncio.timeout(90):
-                while not server.started:
-                    if not worker.is_alive():
-                        raise RuntimeError("SellerGuard не запустился. Проверьте подключение к БД и Secrets.")
-                    await asyncio.sleep(.05)
-            yield {"port": port, "worker": worker}
-        finally:
-            server.should_exit = True
-            await asyncio.to_thread(worker.join, 8)
+    backend = Backend()
+    backend.worker.start()
+    try:
+        # Keep Streamlit available even while FastAPI is connecting to PostgreSQL.
+        yield {"backend": backend}
+    finally:
+        backend.stopping.set()
+        if backend.server:
+            backend.server.should_exit = True
+        await asyncio.to_thread(backend.worker.join, 8)
 
 
 async def seller(request: Request):
@@ -64,9 +139,10 @@ async def seller(request: Request):
     path = request.path_params["path"]
     if path and not path.startswith(("api/", "static/")):
         return Response(status_code=404)
-    if not app.state["worker"].is_alive():
+    backend = app.state["backend"]
+    if backend.error or not backend.server or not backend.server.started or not backend.worker.is_alive():
         return Response(status_code=503)
-    url = httpx.URL(scheme="http", host="127.0.0.1", port=app.state["port"],
+    url = httpx.URL(scheme="http", host="127.0.0.1", port=backend.port,
                     path="/"+path, query=request.scope["query_string"])
     allowed = ("authorization", "content-type", "content-length", "x-sellerguard",
                "x-store-id", "x-sellerguard-auth", "sec-fetch-site", "if-none-match")
@@ -96,6 +172,12 @@ async def seller(request: Request):
 
 def dashboard():
     st.set_page_config(page_title="SellerGuard", layout="wide", initial_sidebar_state="collapsed")
+    with st.spinner("Проверяем подключение к SellerGuard…"):
+        error = app.state["backend"].check()
+    if error:
+        st.error("Не удалось открыть SellerGuard. " + error)
+        st.button("Повторить проверку")
+        return
     st.html("""
         <style>
         [data-testid="stHeader"], [data-testid="stToolbar"], footer {display:none!important}
