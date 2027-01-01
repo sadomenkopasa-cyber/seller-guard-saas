@@ -1,18 +1,63 @@
-"""Run with streamlit run streamlit_app.py. The browser only sees /seller/."""
-import asyncio
-from contextlib import asynccontextmanager
+"""Streamlit entry point. The browser only connects to the HTTPS Quick Tunnel."""
+import atexit
 import errno
+import hashlib
 import os
+from pathlib import Path
+import platform
+import re
+import shutil
 import socket
+import subprocess
+import tempfile
 import threading
 import time
+from urllib.parse import urlsplit
 
 import httpx
 import streamlit as st
-from starlette.requests import Request
-from starlette.responses import Response
-from starlette.routing import Route
+from starlette.datastructures import MutableHeaders
 import uvicorn
+
+RELEASE = "2026.12.2"
+SHA256 = "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2"
+DOWNLOAD = f"https://github.com/cloudflare/cloudflared/releases/download/{RELEASE}/cloudflared-linux-amd64"
+PUBLIC_URL = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com(?=[\s/|]|$)")
+
+
+class LaunchError(Exception):
+    """Only messages safe for public display."""
+
+
+def binary():
+    if platform.system() != "Linux" or platform.machine() not in ("x86_64", "amd64"):
+        executable = shutil.which("cloudflared")
+        if not executable:
+            raise LaunchError("Установите cloudflared для этой платформы и добавьте его в PATH.")
+        return executable
+    target = Path("/tmp/cloudflared")
+    if (target.is_file() and not target.is_symlink() and target.stat().st_uid == os.getuid()
+            and target.stat().st_size < 60_000_000 and os.access(target, os.X_OK)
+            and hashlib.sha256(target.read_bytes()).hexdigest() == SHA256):
+        return str(target)
+    with tempfile.NamedTemporaryFile(dir="/tmp", delete=False) as out:
+        temp = Path(out.name)
+    try:
+        digest = hashlib.sha256()
+        with httpx.stream("GET", DOWNLOAD, follow_redirects=True, timeout=30) as response, temp.open("wb") as out:
+            response.raise_for_status()
+            for chunk in response.iter_bytes():
+                if out.tell()+len(chunk) > 60_000_000:
+                    raise LaunchError("Неверный размер cloudflared.")
+                digest.update(chunk)
+                out.write(chunk)
+        if digest.hexdigest() != SHA256:
+            raise LaunchError("Контрольная сумма cloudflared не совпала. Запуск отменён.")
+        temp.chmod(0o700)
+        temp.replace(target)
+        return str(target)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def configure():
@@ -57,7 +102,10 @@ def startup_message(exc):
 class Backend:
     """One loopback server per Streamlit process, shared across reruns and tabs."""
 
-    def __init__(self):
+    def __init__(self, origin):
+        self.origin = origin
+        self.process = None
+        self.url = None
         self.port = 8000
         self.error = None
         self.server = None
@@ -66,13 +114,23 @@ class Backend:
 
     def run(self):
         try:
-            configure()
             from app.main import app as fastapi
 
             async def wrapped(scope, receive, send):
                 # Uvicorn handles lifespan failures internally. Capture the reason first.
                 if scope["type"] != "lifespan":
-                    return await fastapi(scope, receive, send)
+                    if scope.get("path") != "/":
+                        return await fastapi(scope, receive, send)
+
+                    async def embedded(message):
+                        if message["type"] == "http.response.start":
+                            headers = MutableHeaders(scope=message)
+                            del headers["x-frame-options"]
+                            headers["content-security-policy"] = headers["content-security-policy"].replace(
+                                "frame-ancestors 'none'", "frame-ancestors " + self.origin)
+                        await send(message)
+
+                    return await fastapi(scope, receive, embedded)
                 try:
                     await fastapi(scope, receive, send)
                 except Exception as exc:
@@ -120,76 +178,104 @@ class Backend:
         return "FastAPI не ответил за 30 секунд. Проверьте доступность базы данных и повторите проверку."
 
 
-@asynccontextmanager
-async def lifespan(application):
-    backend = Backend()
-    backend.worker.start()
-    try:
-        # Keep Streamlit available even while FastAPI is connecting to PostgreSQL.
-        yield {"backend": backend}
-    finally:
-        backend.stopping.set()
-        if backend.server:
-            backend.server.should_exit = True
-        await asyncio.to_thread(backend.worker.join, 8)
+    def tunnel(self):
+        # Never pass the database password or signing keys to the child process.
+        env = {k: os.environ[k] for k in ("PATH","SYSTEMROOT","TEMP","TMP","SSL_CERT_FILE") if k in os.environ}
+        self.process = subprocess.Popen(
+            [binary(), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{self.port}"],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+            errors="replace", env=env)
+        ready = threading.Event()
+        registered = threading.Event()
+
+        def watch():
+            # Drain stderr for the entire process lifetime so the pipe cannot fill.
+            for line in self.process.stdout:
+                if not self.url and (match := PUBLIC_URL.search(line)):
+                    self.url = match.group()
+                if "Registered tunnel connection" in line:
+                    registered.set()
+                if registered.is_set() and self.url:
+                    ready.set()
+            ready.set()
+
+        threading.Thread(target=watch, daemon=True, name="seller-cloudflared").start()
+        if not ready.wait(45) or not registered.is_set() or not self.alive():
+            raise LaunchError("Cloudflare не подключился за 45 секунд или завершил работу. "
+                              "Проверьте доступность Quick Tunnels и исходящих соединений на порт 7844.")
+
+    def alive(self):
+        return bool(self.url and self.worker.is_alive() and self.process.poll() is None)
+
+    def close(self):
+        self.stopping.set()
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        if self.server:
+            self.server.should_exit = True
+        self.worker.join(timeout=5)
 
 
-async def seller(request: Request):
-    """Same-origin gateway. Never forward the Streamlit session or share a cookie jar."""
-    path = request.path_params["path"]
-    if path and not path.startswith(("api/", "static/")):
-        return Response(status_code=404)
-    backend = app.state["backend"]
-    if backend.error or not backend.server or not backend.server.started or not backend.worker.is_alive():
-        return Response(status_code=503)
-    url = httpx.URL(scheme="http", host="127.0.0.1", port=backend.port,
-                    path="/"+path, query=request.scope["query_string"])
-    allowed = ("authorization", "content-type", "content-length", "x-sellerguard",
-               "x-store-id", "x-sellerguard-auth", "sec-fetch-site", "if-none-match")
-    headers = {k: request.headers[k] for k in allowed if k in request.headers}
-    if request.client:
-        headers["x-forwarded-for"] = request.client.host
-    headers["accept-encoding"] = "identity"
-    cookie = request.cookies.get("sg_session")
-    cookies = {"sg_session": cookie} if cookie and cookie.isascii() and ";" not in cookie else {}
+def release(service):
+    atexit.unregister(service.close)
+    service.close()
+
+
+@st.cache_resource(show_spinner=False, validate=lambda service: service.alive(), on_release=release)
+def launch(_origin):
+    configure()
+    os.environ["SELLERGUARD_PRODUCTION"] = "1"
+    service = Backend(_origin)
+    service.worker.start()
     try:
-        async with httpx.AsyncClient(trust_env=False, cookies=cookies,
-                                     timeout=httpx.Timeout(600, connect=5)) as client:
-            response = await client.request(request.method, url, headers=headers,
-                content=request.stream() if request.method not in ("GET","HEAD") else None)
-    except httpx.RequestError:
-        return Response('{"detail":"Сервер SellerGuard недоступен"}', status_code=502,
-                        media_type="application/json")
-    headers = {k: v for k, v in response.headers.items() if k not in
-               ("connection","transfer-encoding","content-length","content-encoding","server","date")}
-    if not path:
-        # Relax the standalone frame restriction only on the embedded entry page.
-        headers["x-frame-options"] = "SAMEORIGIN"
-        headers["content-security-policy"] = headers.get("content-security-policy","").replace(
-            "frame-ancestors 'none'", "frame-ancestors 'self'")
-    return Response(response.content, status_code=response.status_code, headers=headers)
+        if error := service.check():
+            raise LaunchError(error)
+        service.tunnel()
+    except Exception:
+        service.close()
+        raise
+    atexit.register(service.close)
+    return service
 
 
 def dashboard():
     st.set_page_config(page_title="SellerGuard", layout="wide", initial_sidebar_state="collapsed")
-    with st.spinner("Проверяем подключение к SellerGuard…"):
-        error = app.state["backend"].check()
-    if error:
-        st.error("Не удалось открыть SellerGuard. " + error)
-        st.button("Повторить проверку")
+    # A cloud proxy can rewrite Host to an internal address.
+    browser_host = urlsplit(st.context.url or "").hostname or ""
+    host = urlsplit("//" + st.context.headers.get("Host", "")).hostname or browser_host
+    if not host.endswith(".streamlit.app") and browser_host.endswith(".streamlit.app"):
+        host = browser_host
+    if re.fullmatch(r"[a-z0-9-]+\.streamlit\.app", host):
+        origin = "https://" + host
+    elif host in ("localhost","127.0.0.1"):
+        origin = "http://" + host + ":*"
+    else:
+        origin = "'none'"
+    try:
+        with st.spinner("Запускаем SellerGuard и подключаем защищённый туннель…"):
+            service = launch(origin)
+    except Exception as exc:
+        message = str(exc) if isinstance(exc, LaunchError) else (
+            f"Ошибка подключения cloudflared ({type(exc).__name__}). Проверьте доступ к GitHub и Cloudflare.")
+        st.error("Не удалось открыть SellerGuard. " + message)
+        st.button("Повторить запуск")
         return
     st.html("""
         <style>
         [data-testid="stHeader"], [data-testid="stToolbar"], footer {display:none!important}
         [data-testid="stMainBlockContainer"] {max-width:none!important;padding:0!important}
         [data-testid="stMain"] [data-testid="stVerticalBlock"] {gap:0}
-        iframe[src="/seller/"] {display:block;border:0;width:100%;height:100vh;height:100dvh}
+        [data-testid="stLinkButton"] {padding:6px 12px;text-align:right}
+        iframe[src*=".trycloudflare.com"] {display:block;border:0;width:100%;height:calc(100dvh - 54px)}
         </style>
     """)
-    # A relative URL stays on the public HTTPS host even on another device.
-    st.iframe("/seller/", width="stretch", height=960)
+    st.link_button("Открыть в новой вкладке на весь экран", service.url)
+    st.components.v1.iframe(service.url, height=960, scrolling=True)
 
 
-app = st.App(dashboard, lifespan=lifespan, routes=[
-    Route("/seller/{path:path}", seller, methods=["GET","HEAD","POST","PUT","PATCH","DELETE","OPTIONS"])
-])
+dashboard()
